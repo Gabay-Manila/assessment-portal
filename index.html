@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HAKBANG アセスメントポータル</title>
+<style>
+:root{--ink:#2B2926;--cream:#EFEAE0;--card:#FAF8F4;--line:#D8D1C4;--cal:#2E6F65;--mango:#E08A34;--hib:#D9637A;--banana:#E0B23A;--muted:#6C665E}
+*{box-sizing:border-box}
+body{margin:0;background:var(--cream);color:var(--ink);font:15px/1.6 "Zen Kaku Gothic New","Hiragino Sans",Meiryo,sans-serif}
+header{background:var(--ink);color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+header small{display:block;color:var(--banana);font-size:11px}h1{font-size:18px;margin:0}
+main{max-width:900px;margin:auto;padding:16px;display:grid;gap:14px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+h2{font-size:16px;margin:0 0 8px;color:var(--cal)}
+button,.go,input,select,textarea{font:inherit;color:inherit}
+button,.go{border:1px solid var(--line);border-radius:6px;background:#fff;padding:7px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+.pri{background:var(--cal);border-color:var(--cal);color:#fff}
+.go{background:var(--ink);color:#fff}
+input,select,textarea{width:100%;border:1px solid var(--line);border-radius:6px;background:#fff;padding:7px 9px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row select,.row input{flex:1;min-width:160px;width:auto}
+.test{border-top:5px solid var(--c)}
+.test .row{justify-content:space-between}
+label{display:block;font-size:13px;color:var(--muted);margin-top:8px}
+.note{font-size:13px;color:var(--muted);margin:4px 0}
+[role=status]{color:var(--cal);font-size:13px;min-height:1.6em}
+@media print{header button,.no-print{display:none!important}body{background:#fff}section{break-inside:avoid}textarea{font-size:12px}}
+</style>
+</head>
+<body>
+<header>
+ <div><small>Yoshida EdTech Works / HAKBANG</small><h1>特定技能介護 アセスメントポータル</h1></div>
+ <button id="print" type="button">PDFで保存・印刷</button>
+</header>
+<main>
+ <section>
+  <h2>候補者</h2>
+  <div class="row"><select id="who" class="no-print" aria-label="候補者を選ぶ"></select><input id="name" placeholder="氏名（カタカナ）" aria-label="氏名（カタカナ）"><button id="add" class="no-print" type="button">＋ 追加</button><button id="del" class="no-print" type="button">削除</button></div>
+ </section>
+ <section class="no-print">
+  <h2>テスト結果の貼り付け</h2>
+  <p class="note">各テストを受けたら、結果をここに貼って「反映」を押します（「事前評価1スコア：4」の形式）。形式が違う場合は、下の各欄に直接入力してください。</p>
+  <textarea id="paste" rows="4" aria-label="テスト結果を貼り付け"></textarea>
+  <div class="row"><button id="apply" class="pri" type="button">反映</button></div>
+ </section>
+ <div id="tests" style="display:grid;gap:14px"></div>
+ <section class="no-print">
+  <h2>まとめて出力</h2>
+  <p class="note">コピーした内容は、選考ポータルの「AI整理テキストから一括入力」にそのまま貼れます。</p>
+  <textarea id="out" rows="8" readonly aria-label="出力内容"></textarea>
+  <div class="row"><button id="copy" class="pri" type="button">3テストの結果をまとめてコピー</button></div>
+  <div id="msg" role="status"></div>
+ </section>
+</main>
+<script>
+// テストのURLはここだけ書き換えればOK（番号は選考ポータルの事前評価①〜③と同じ）
+const TESTS=[
+ {no:'①',title:'指示理解・実行力 診断テスト',url:'https://shiji-rikai-test.vercel.app/',color:'var(--mango)'},
+ {no:'②',title:'介護日本語 N3相当 会話能力判定',url:'https://n3-level-placement-check.vercel.app/',color:'var(--cal)'},
+ {no:'③',title:'時間配分・イレギュラー対応',url:'https://time-triage-check.vercel.app/',color:'var(--hib)'}
+];
+const KEY='hakbang_assessment_v1';
+const $=id=>document.getElementById(id);
+const blank=()=>({name:'',r:TESTS.map(()=>({score:0,comment:''}))});
+let list=[blank()],cur=0,canSave=true;
+try{
+ const s=localStorage.getItem(KEY);
+ if(s){const d=JSON.parse(s);if(!Array.isArray(d)||!d.length||!d.every(c=>c&&Array.isArray(c.r)))throw 0;list=d;}
+}catch(e){canSave=false;}
+const say=m=>$('msg').textContent=m;
+function save(){
+ if(canSave)try{localStorage.setItem(KEY,JSON.stringify(list));}catch(e){say('自動保存できません。結果をコピーして控えてください。');}
+}
+$('tests').innerHTML=TESTS.map((t,i)=>`<section class="test" style="--c:${t.color}">
+ <div class="row"><h2>${t.no} ${t.title}</h2><a class="go no-print" href="${t.url}" target="_blank" rel="noopener">テストを受ける ↗</a></div>
+ <label>スコア<select id="s${i}"><option value="0">未実施</option>${[1,2,3,4,5].map(n=>`<option value="${n}">${n} / 5</option>`).join('')}</select></label>
+ <label>結果・コメント<textarea id="m${i}" rows="3"></textarea></label></section>`).join('');
+function output(){
+ const c=list[cur],lines=[];
+ if(c.name.trim())lines.push('氏名（カタカナ）：'+c.name.trim());
+ c.r.forEach((v,i)=>{
+  if(v.score)lines.push(`事前評価${i+1}スコア：${v.score}`);
+  const m=v.comment.replace(/\s*\n\s*/g,' ').trim();
+  if(m)lines.push(`事前評価${i+1}コメント：${m}`);
+ });
+ $('out').value=lines.join('\n');
+}
+function render(){
+ $('who').innerHTML='';
+ list.forEach((c,i)=>$('who').add(new Option(c.name||`候補者 ${i+1}`,i,false,i===cur)));
+ $('name').value=list[cur].name;
+ list[cur].r.forEach((v,i)=>{$('s'+i).value=v.score;$('m'+i).value=v.comment;});
+ output();say(canSave?'':'保存データを読み込めないため、自動保存を停止しています。');
+}
+document.querySelector('main').addEventListener('input',e=>{
+ const t=e.target,c=list[cur],m=t.id.match(/^([sm])(\d)$/);
+ if(t.id==='name'){c.name=t.value;$('who').options[cur].text=t.value||`候補者 ${cur+1}`;}
+ else if(m){if(m[1]==='s')c.r[m[2]].score=+t.value;else c.r[m[2]].comment=t.value;}
+ else return;
+ save();output();
+});
+$('who').onchange=e=>{cur=+e.target.value;$('paste').value='';render();};
+$('add').onclick=()=>{list.push(blank());cur=list.length-1;$('paste').value='';save();render();};
+$('del').onclick=()=>{
+ if(!confirm('この候補者の結果を削除します。よろしいですか？'))return;
+ list.splice(cur,1);if(!list.length)list=[blank()];cur=0;save();render();
+};
+$('apply').onclick=()=>{
+ let n=0;
+ for(const line of $('paste').value.split(/\r?\n/)){
+  const m=line.trim().match(/^事前評価\s*([1-3１-３])\s*(スコア|コメント)\s*[:：]\s*(.+)$/);
+  if(!m)continue;
+  const v=list[cur].r[m[1].normalize('NFKC')-1];
+  if(m[2]==='コメント')v.comment=m[3];
+  else{const s=m[3].normalize('NFKC').match(/^([1-5])\s*(\/\s*5|点)?$/);if(!s)continue;v.score=+s[1];}
+  n++;
+ }
+ if(n){$('paste').value='';save();render();}
+ say(n?`${n}項目を反映しました。`:'反映できる行がありません。下の各欄に直接入力してください。');
+};
+$('copy').onclick=async()=>{
+ if(!$('out').value)return say('まだ出力する内容がありません。');
+ try{await navigator.clipboard.writeText($('out').value);}
+ catch(e){$('out').select();if(!document.execCommand('copy'))return say('コピーできませんでした。出力欄を選んでコピーしてください。');}
+ say('コピーしました。');
+};
+$('print').onclick=()=>window.print();
+render();
+</script>
+</body>
+</html>
